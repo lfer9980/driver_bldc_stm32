@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BLDC: conmutación de 6 pasos con sensores Hall</title>
+<style>
+:root{--bg:#f7f6f2;--surface:#fff;--surface2:#f1efe8;--text:#1f1e1d;--text2:#5f5e5a;--muted:#8a8984;--border:rgba(0,0,0,.10);--border2:rgba(0,0,0,.22);
+--accent:#185FA5;--accentbg:#E6F1FB;--accenttx:#0C447C;--pos:#D85A30;--neg:#2F6FC0;--flt:#B4B2A9;--field:#2E8B57;--hall:#BA7517;--warn:#b3261e;
+--radius:8px;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1a19;--surface:#232322;--surface2:#2c2c2a;--text:#ecebe7;--text2:#b4b2a9;--muted:#888780;--border:rgba(255,255,255,.10);--border2:rgba(255,255,255,.25);
+--accent:#85B7EB;--accentbg:#0C447C;--accenttx:#E6F1FB;--pos:#F0997B;--neg:#85B7EB;--flt:#5F5E5A;--field:#7BD3A0;--hall:#E5B35C;--warn:#F28B82}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.55}
+header{position:sticky;top:0;z-index:5;background:var(--surface);border-bottom:1px solid var(--border);padding:10px 20px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+header h1{font-size:17px;font-weight:600;margin:0 10px 0 0}
+button,select{font:inherit;font-size:14px;padding:6px 12px;border-radius:var(--radius);border:1px solid var(--border2);background:transparent;color:var(--text);cursor:pointer}
+select{padding:5px 8px}
+button:hover{background:var(--surface2)}
+button.on{background:var(--accentbg);color:var(--accenttx);border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.ctl{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text2)}
+.ctl input[type=range]{width:140px}
+.ctl b{color:var(--text);font-weight:600;min-width:52px;display:inline-block}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;padding:20px;max-width:1500px;margin:0 auto}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-content:start}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;transition:box-shadow .2s,border-color .2s}
+.card.hl{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentbg)}
+.card h2{font-size:15px;margin:0 0 8px;font-weight:600;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.card h2 small{font-weight:400;color:var(--muted);font-size:12px}
+.wide{grid-column:1/-1}
+svg text{font-family:var(--sans)}
+.hallbits{display:flex;gap:10px;margin:4px 0 10px}
+.bit{flex:1;text-align:center;border:1px solid var(--border2);border-radius:10px;padding:6px 0}
+.bit .n{font-size:12px;color:var(--text2)}
+.bit .v{font:600 26px var(--mono)}
+.bit.one{background:color-mix(in srgb,var(--hall) 22%,transparent);border-color:var(--hall)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid var(--border);padding:5px 6px;text-align:center}
+th{color:var(--text2);font-weight:600;font-size:12px}
+td.mono{font-family:var(--mono)}
+tr.act td{background:var(--accentbg);color:var(--accenttx)}
+td.use{outline:2px solid var(--accent);outline-offset:-2px;font-weight:600}
+.legs{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.leg{border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center}
+.leg h3{margin:0 0 6px;font-size:14px}
+.sig{font:12px var(--mono);color:var(--text2);display:flex;justify-content:space-between;padding:0 4px}
+.sig b{color:var(--text)}
+.fet{margin:6px auto;width:80%;border-radius:8px;padding:6px 0;font-size:12px;border:1px solid var(--border2);color:var(--text2)}
+.fet.on{background:color-mix(in srgb,var(--pos) 25%,transparent);border-color:var(--pos);color:var(--text)}
+.fet.pwm{background:repeating-linear-gradient(90deg,color-mix(in srgb,var(--pos) 35%,transparent) 0 var(--d,30%),transparent var(--d,30%) 100%);background-size:28px 100%;border-color:var(--pos);color:var(--text)}
+.fet.onl{background:color-mix(in srgb,var(--neg) 25%,transparent);border-color:var(--neg);color:var(--text)}
+.fet.pwml{background:repeating-linear-gradient(90deg,transparent 0 var(--d,30%),color-mix(in srgb,var(--neg) 30%,transparent) var(--d,30%) 100%);background-size:28px 100%;border-color:var(--neg);color:var(--text)}
+.state{font-weight:600;font-size:13px;margin-top:4px}
+.s-pos{color:var(--pos)}.s-neg{color:var(--neg)}.s-flt{color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.kpi{background:var(--surface2);border-radius:10px;padding:8px 10px}
+.kpi .l{font-size:12px;color:var(--text2)}
+.kpi .v{font:600 20px var(--mono)}
+.note{font-size:13px;color:var(--text2);margin:6px 0 0}
+.warn{color:var(--warn)}
+canvas{width:100%;display:block}
+aside{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 96px);overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:0 16px 16px}
+.tabs{display:flex;gap:6px;position:sticky;top:0;background:var(--surface);padding:12px 0 10px;border-bottom:1px solid var(--border);margin-bottom:10px}
+.step{border-left:3px solid var(--border2);padding:2px 0 2px 12px;margin:0 0 16px}
+.step.cur{border-left-color:var(--accent)}
+.step h4{margin:0 0 4px;font-size:14px}
+.step p{margin:0 0 6px;font-size:14px;color:var(--text2)}
+.step button{font-size:13px;padding:4px 10px}
+dl{margin:0}
+dt{font-weight:600;font-size:14px;margin-top:10px}
+dd{margin:2px 0 0;font-size:13.5px;color:var(--text2)}
+code,.m{font-family:var(--mono);font-size:.92em}
+footer{max-width:1500px;margin:0 auto;padding:0 20px 24px;color:var(--text2);font-size:13px}
+@media (max-width:1100px){.layout{grid-template-columns:1fr}aside{position:static;max-height:none}}
+@media (max-width:760px){main{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>BLDC · conmutación de 6 pasos</h1>
+  <button id="bPlay" class="on">⏸ Pausa</button>
+  <button id="bStep" title="Con pausa: avanza el rotor 15° eléctricos">Paso</button>
+  <div class="ctl">Modo
+    <select id="selMode"><option value="run">Marcha (firmware)</option><option value="align">Prueba de alineación</option></select></div>
+  <div class="ctl">Duty <input id="rDuty" type="range" min="0" max="95" value="30"><b id="tDuty">30 %</b></div>
+  <div class="ctl">Bus <input id="rBus" type="range" min="12" max="36" step="12" value="12"><b id="tBus">12 V</b></div>
+  <button id="bDir" class="on">Sentido +</button>
+  <button id="bBrake">Freno (mantener)</button>
+  <div class="ctl">Tabla
+    <select id="selOff"><option value="0">correcta</option><option value="1">desfasada 60°</option><option value="2">desfasada 120°</option><option value="3">desfasada 180°</option></select></div>
+  <div class="ctl">Cámara lenta
+    <select id="selSlow"><option value="0.02">×50</option><option value="0.05" selected>×20</option><option value="0.2">×5</option></select></div>
+</header>
+
+<div class="layout">
+<main>
+  <section class="card" id="cMotor">
+    <h2>Motor <small>dibujo con 1 par de polos (el real tiene 2)</small></h2>
+    <svg id="motor" viewBox="0 0 360 330" width="100%"></svg>
+    <p class="note"><span class="s-pos">■ fase alta (+)</span> · <span class="s-neg">■ fase baja (−)</span> · <span class="s-flt">■ flotando</span> · <span style="color:var(--field)">→ campo del estator</span> · <span style="color:var(--hall)">■ Hall en 1</span></p>
+  </section>
+
+  <section class="card" id="cHall">
+    <h2>Sensores Hall y tabla <small id="secInfo"></small></h2>
+    <div class="hallbits">
+      <div class="bit" id="hA"><div class="n">Hall A</div><div class="v">0</div></div>
+      <div class="bit" id="hB"><div class="n">Hall B</div><div class="v">0</div></div>
+      <div class="bit" id="hC"><div class="n">Hall C</div><div class="v">0</div></div>
+    </div>
+    <table id="tbl"><thead><tr><th>Código</th><th>k</th><th>Rotor en</th><th>Sentido +</th><th>Sentido −</th></tr></thead><tbody></tbody></table>
+    <p class="note" id="tblNote">Tabla <code>HALL_TO_STEP</code>: código Hall → k. Con k, el firmware aplica el vector 90° adelante (+) o atrás (−).</p>
+  </section>
+
+  <section class="card" id="cBridge">
+    <h2>Puente con 3× IR2104 <small>IN = PWM o 0 · SD̅ = habilita</small></h2>
+    <div class="legs" id="legs"></div>
+    <p class="note">Fase alta: SD̅ = 1, IN = PWM (el MOSFET alto y el bajo se alternan). Fase baja: SD̅ = 1, IN = 0. Flotando: SD̅ = 0.<br><b>Con IR2101</b> (el que tienes): HIN = PWM y LIN = MOSFET bajo. En la fase alta solo pulsa el MOSFET alto; en el tiempo apagado la corriente pasa por el diodo del bajo. El firmware pone el tiempo muerto.</p>
+  </section>
+
+  <section class="card" id="cNums">
+    <h2>Números <small id="stateTxt"></small></h2>
+    <div class="kpis">
+      <div class="kpi"><div class="l">Velocidad</div><div class="v" id="kRpm">0</div><div class="l">rpm</div></div>
+      <div class="kpi"><div class="l">Máx. a este bus</div><div class="v" id="kMax">1500</div><div class="l">rpm sin carga</div></div>
+      <div class="kpi"><div class="l">Ángulo de par δ</div><div class="v" id="kDelta">0°</div><div class="l">ideal: 60–120°</div></div>
+      <div class="kpi"><div class="l">Corriente de bus</div><div class="v" id="kI">0.00</div><div class="l">A (promedio)</div></div>
+    </div>
+    <p class="note" id="numNote"></p>
+  </section>
+
+  <section class="card wide" id="cWave">
+    <h2>Formas de onda <small>Hall arriba · estado de fase abajo (+ / flotando / −)</small></h2>
+    <canvas id="wave" height="230"></canvas>
+  </section>
+</main>
+
+<aside>
+  <div class="tabs"><button id="tabT" class="on">Tutorial</button><button id="tabG">Glosario</button></div>
+  <div id="paneT">
+    <div class="step" data-s="0"><h4>1 · Qué estás viendo</h4>
+      <p>El estator (afuera) tiene las bobinas de las fases A, B y C. El rotor (adentro) es un imán: rojo = norte. La flecha verde es el campo que crean las bobinas energizadas. El imán siempre "persigue" esa flecha.</p>
+      <button data-go="intro">Pruébalo</button></div>
+    <div class="step" data-s="1"><h4>2 · Los Hall dicen dónde está el rotor</h4>
+      <p>Tres sensores leen el polo del imán. Con pausa, usa <b>Paso</b> y mira los bits: hay 6 códigos, cambia un bit a la vez y nunca aparecen 000 ni 111. Cada código es un <b>sector</b> de 60°.</p>
+      <button data-go="hall">Pruébalo</button></div>
+    <div class="step" data-s="2"><h4>3 · Conmutar = ponerle la flecha adelante</h4>
+      <p>En cada sector, el firmware energiza el par de fases cuya flecha va ~90° adelante del rotor. El rotor avanza, cambia el Hall, la flecha brinca 60° y el rotor nunca la alcanza. Eso es girar.</p>
+      <button data-go="run">Pruébalo</button></div>
+    <div class="step" data-s="3"><h4>4 · Una alta, una baja, una flotando</h4>
+      <p>Mira el puente: en cada paso hay exactamente una fase alta (PWM), una baja y una flotando. Por eso con el IR2104 bastan 3 PWM (IN) y 3 GPIO (SD̅).</p>
+      <button data-go="bridge">Pruébalo</button></div>
+    <div class="step" data-s="4"><h4>5 · Duty = voltaje promedio = velocidad</h4>
+      <p>El duty fija el voltaje promedio. El motor acelera hasta que su back-EMF lo iguala. Cambia el <b>bus a 36 V</b> y mira cómo sube el máximo: el voltaje es el techo de velocidad.</p>
+      <button data-go="duty">Pruébalo</button></div>
+    <div class="step" data-s="5"><h4>6 · Dirección y freno</h4>
+      <p>Sentido −: el firmware aplica el vector 90° <i>atrás</i> (k+3). Solo se acepta con el motor parado. Freno: las 3 fases bajas; las bobinas en corto frenan el rotor (lo mismo que sentiste con los caimanes en F0).</p>
+      <button data-go="brake">Pruébalo</button></div>
+    <div class="step" data-s="6"><h4>7 · La prueba de alineación</h4>
+      <p>Así se llena la tabla con el motor real: se energiza "una fase contra dos" y el rotor se alinea como brújula, a la mitad de un sector. Se lee el Hall y se anota. Seis vectores = una vuelta eléctrica.</p>
+      <button data-go="align">Pruébalo</button></div>
+    <div class="step" data-s="7"><h4>8 · ¿Y si la tabla está mal?</h4>
+      <p>Mira la corriente. Desfasada 60°: gira, pero en vacío consume unas 10 veces más corriente y se calentaría. 120°: gira al revés y también con mucha corriente. 180°: gira al revés limpio, igual que invertir el sentido. Por eso el criterio de F3 es "gira suave y con poca corriente en vacío", y por eso F2 va antes de F3.</p>
+      <button data-go="wrong">Pruébalo</button></div>
+  </div>
+  <div id="paneG" hidden>
+    <dl>
+      <dt>BLDC</dt><dd>Motor de DC sin escobillas. El imán gira y las bobinas están fijas, así que alguien tiene que conmutarlas: ese es el driver.</dd>
+      <dt>Fase (A, B, C)</dt><dd>Cada una de las 3 terminales del motor. Este motor está en delta.</dd>
+      <dt>Sensor Hall</dt><dd>Detecta el polo del imán. Salida de colector abierto: necesita pull-up (a 3.3 V en este proyecto).</dd>
+      <dt>Código Hall</dt><dd><code>(A&lt;&lt;2)|(B&lt;&lt;1)|C</code>. Seis valores válidos; 000 y 111 indican falla.</dd>
+      <dt>Sector · k</dt><dd>Zona de 60° eléctricos donde está el rotor. k = 0…5 es el número que guarda <code>HALL_TO_STEP</code>.</dd>
+      <dt>Grados eléctricos vs mecánicos</dt><dd>Una vuelta eléctrica = 360°e. Con p pares de polos, una vuelta mecánica = p vueltas eléctricas. Este motor: p = 2.</dd>
+      <dt>Vector de dos fases</dt><dd>Una alta, una baja, una flotando (p. ej. A+ B−). Es lo que se usa para girar.</dd>
+      <dt>Vector de tres fases</dt><dd>Una contra dos (p. ej. A+ BC−). Solo se usa en la prueba de alineación porque deja al rotor a la mitad del sector.</dd>
+      <dt>Ángulo de par δ</dt><dd>Ángulo entre la flecha del estator y el imán. Par ∝ sen δ: máximo a 90°, cero a 0° o 180°.</dd>
+      <dt>Duty (d)</dt><dd>Fracción del periodo PWM en que la fase alta está conectada al bus. Voltaje promedio = d · V<sub>bus</sub>.</dd>
+      <dt>PWM</dt><dd>Modulación por ancho de pulso, aquí a 20 kHz con TIM1.</dd>
+      <dt>Back-EMF (e)</dt><dd>Voltaje que genera el motor al girar: e = K<sub>e</sub>·ω. Se opone al de la fuente y limita la velocidad.</dd>
+      <dt>K<sub>e</sub> · K<sub>t</sub></dt><dd>Constante de voltaje (V por rad/s) y de par (N·m por A). En unidades SI son el mismo número.</dd>
+      <dt>IN (IR2104)</dt><dd>Entrada lógica: 1 = MOSFET alto, 0 = MOSFET bajo.</dd>
+      <dt>SD̅ (IR2104)</dt><dd>Habilitación. En 0 apaga ambos MOSFET: la fase flota. Tiene pull-down de 10 kΩ para que el puente arranque apagado.</dd>
+      <dt>Bootstrap</dt><dd>Diodo + capacitor que alimentan la compuerta del MOSFET alto. Se recarga cuando enciende el bajo, por eso el duty máximo es 95 %.</dd>
+      <dt>Dead time</dt><dd>Tiempo muerto (~520 ns en el IR2104) entre apagar un MOSFET y encender el otro del mismo medio puente.</dd>
+      <dt>Shoot-through</dt><dd>Alto y bajo encendidos a la vez: corto directo del bus. Lo evitan el dead time y el fusible FU1.</dd>
+      <dt>Frenado dinámico</dt><dd>Las 3 fases bajas: el motor se cortocircuita sobre sí mismo y su back-EMF lo frena.</dd>
+      <dt>Rueda libre</dt><dd>Las 3 fases flotando: el motor se detiene solo por fricción.</dd>
+      <dt>Corriente de bus</dt><dd>La que sale de la fuente. La mide RS1 (0.1 Ω) y la promedia el filtro RC (1 ms).</dd>
+    </dl>
+  </div>
+</aside>
+</div>
+
+<footer>
+  Fórmulas del modelo: corriente ≈ (d·V<sub>bus</sub> − e)/R · par = K<sub>t</sub>·I·sen δ · e = K<sub>e</sub>·ω · velocidad máxima ≈ V<sub>bus</sub>/K<sub>e</sub> (≈ 1500 rpm a 12 V, ≈ 4500 rpm a 36 V).
+  Modelo simplificado para entender la lógica, no para predecir números exactos. Proyecto: driver BLDC con NUCLEO-F334R8 — ver <code>docs/SPEC.md</code>.
+</footer>
+
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+/* ---------- Tablas (idénticas al firmware) ---------- */
+const P = 2, L = 1, F = 0;                    // HIGH, LOW, FLOAT
+const NAMES = ["A","B","C"];
+const STEP_FWD = [[F,P,L],[L,P,F],[L,F,P],[F,L,P],[P,L,F],[P,F,L]];
+const ALIGN = [[P,L,L],[P,P,L],[L,P,L],[L,P,P],[L,L,P],[P,L,P]];
+const ALIGN_NAME = ["A+ BC−","AB+ C−","B+ AC−","BC+ A−","C+ AB−","CA+ B−"];
+const SECT_CODE = [0b101,0b100,0b110,0b010,0b011,0b001];  // motor simulado
+const vecName = m => { let h="",l="",f=""; m.forEach((s,i)=>{ if(s===P)h+=NAMES[i]; else if(s===L)l+=NAMES[i]; else f=NAMES[i];}); return `${h}+ ${l}−`; };
+const bits = c => ((c>>2)&1)+""+((c>>1)&1)+(c&1);
+
+/* ---------- Modelo ----------
+   ω en grados eléctricos por segundo. Con 2 pares de polos, 1500 rpm = 18000 °e/s.
+   i = (d·V − e·sen δ)/R ; par = Kt·i·sen δ ; J·ω' = par − B·ω   (Kt = Ke en estas unidades) */
+const PP = 2;                                 // pares de polos del motor real
+const R2 = 4.2, R3 = 3.15;                    // Ω: dos fases / una contra dos
+const WNL12 = 1500 / 60 * PP * 360;           // °e/s sin carga a 12 V
+const KE = 12 / WNL12;                        // V por °e/s
+const TAU = 0.08;                             // s, constante mecánica del modelo
+const J = TAU * KE * KE / R2;
+const B = 0.03 * KE * KE / R2;                // fricción viscosa pequeña
+const BD = 32 * J;                            // amortiguamiento extra en la alineación
+const S = { theta: 15, w: 0, duty: .30, vbus: 12, dir: 1, brake: false, mode: "run", off: 0,
+            play: true, slow: .05, t: 0, alignK: 0, alignT: 0, alignSeen: Array(6).fill(null),
+            phases: [F,F,F], ibus: 0, delta: 0, k: 0 };
+const wrap = a => ((a % 360) + 360) % 360;
+const sgn180 = a => { a = wrap(a); return a > 180 ? a - 360 : a; };
+const rad = a => a * Math.PI / 180;
+function hallCode(th){ return SECT_CODE[Math.floor(wrap(th + 30) / 60) % 6]; }
+function fieldAngle(ph){ let x=0,y=0; ph.forEach((s,i)=>{ const a=rad(i*120), w=s===P?1:s===L?-1:0; x+=w*Math.cos(a); y+=w*Math.sin(a); }); return (Math.abs(x)+Math.abs(y) > 1e-9) ? Math.atan2(y,x)*180/Math.PI : null; }
+
+function stepSim(dt){
+  let ph, torque = 0, ibus = 0, damp = B;
+  if (S.mode === "align"){
+    S.alignT += dt;
+    if (S.alignT >= 1){ S.alignSeen[S.alignK] = hallCode(S.theta); S.alignT = 0; S.alignK = (S.alignK + 1) % 6; }
+    ph = ALIGN[S.alignK];
+    const del = sgn180(fieldAngle(ph) - S.theta), d = 0.10;
+    const i = d * S.vbus / R3;
+    torque = KE * i * Math.sin(rad(del)); ibus = d * i; S.delta = del; damp = BD;
+  } else if (S.brake){
+    ph = [L,L,L]; S.delta = 0;
+    torque = -KE * KE * S.w / R2;           // las bobinas en corto frenan
+  } else {
+    const k = SECT_CODE.indexOf(hallCode(S.theta));
+    S.k = k;
+    const ku = (k + S.off) % 6;
+    ph = STEP_FWD[S.dir > 0 ? ku : (ku + 3) % 6];
+    const del = sgn180(fieldAngle(ph) - S.theta), sd = Math.sin(rad(del));
+    S.delta = del;
+    const i = (S.duty * S.vbus - KE * S.w * sd) / R2;
+    torque = KE * i * sd; ibus = Math.max(0, S.duty * i);
+  }
+  S.w += (torque - damp * S.w) / J * dt;
+  S.theta = wrap(S.theta + S.w * dt);
+  S.phases = ph; S.ibus = ibus; S.t += dt;
+}
+
+/* ---------- Dibujo del motor ---------- */
+const NS = "http://www.w3.org/2000/svg";
+const motor = $("motor");
+const CX = 180, CY = 160;
+const pt = (a, r) => [CX + r*Math.cos(a*Math.PI/180), CY - r*Math.sin(a*Math.PI/180)];
+function el(tag, attrs, parent = motor){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+el("circle",{cx:CX,cy:CY,r:140,fill:"none",stroke:"var(--border2)","stroke-width":18});
+const teeth = [];
+[[0,0,""],[180,0,"'"],[120,1,""],[300,1,"'"],[240,2,""],[60,2,"'"]].forEach(([a,ph,pr])=>{
+  const [x,y] = pt(a,112);
+  const g = el("g",{transform:`translate(${x},${y}) rotate(${-a})`});
+  const r = el("rect",{x:-16,y:-20,width:32,height:40,rx:6,fill:"var(--flt)",stroke:"var(--border2)"},g);
+  const [tx,ty] = pt(a,148);
+  el("text",{x:tx,y:ty+5,"text-anchor":"middle","font-size":14,"font-weight":600,fill:"var(--text)"}).textContent = NAMES[ph]+pr;
+  teeth.push({rect:r, ph, prime: !!pr});
+});
+const halls = [];
+[[60,"Hall A"],[180,"Hall B"],[300,"Hall C"]].forEach(([a,n],i)=>{
+  const [x,y] = pt(a,86);
+  const r = el("rect",{x:x-9,y:y-9,width:18,height:18,rx:3,fill:"var(--surface2)",stroke:"var(--hall)","stroke-width":2});
+  const [tx,ty] = pt(a,70);
+  el("text",{x:tx,y:ty+4,"text-anchor":"middle","font-size":10,fill:"var(--hall)"}).textContent = "H"+"ABC"[i];
+  halls.push(r);
+});
+const rotor = el("g",{});
+el("circle",{cx:0,cy:0,r:56,fill:"var(--surface2)",stroke:"var(--border2)"},rotor);
+el("path",{d:"M0,-50 A50,50 0 0 1 0,50 Z",fill:"#D85A30",opacity:.85},rotor);
+el("path",{d:"M0,-50 A50,50 0 0 0 0,50 Z",fill:"#2F6FC0",opacity:.85},rotor);
+el("text",{x:26,y:6,"text-anchor":"middle","font-size":16,"font-weight":700,fill:"#fff"},rotor).textContent="N";
+el("text",{x:-26,y:6,"text-anchor":"middle","font-size":16,"font-weight":700,fill:"#fff"},rotor).textContent="S";
+const fieldLine = el("line",{x1:CX,y1:CY,x2:CX,y2:CY,stroke:"var(--field)","stroke-width":5,"stroke-linecap":"round","marker-end":"url(#arr)"});
+const defs = el("defs",{}); const mk = el("marker",{id:"arr",viewBox:"0 0 10 10",refX:5,refY:5,markerWidth:4,markerHeight:4,orient:"auto-start-reverse"},defs);
+el("path",{d:"M0,0 L10,5 L0,10 z",fill:"var(--field)"},mk);
+const motorTxt = el("text",{x:CX,y:322,"text-anchor":"middle","font-size":12,fill:"var(--text2)"});
+
+function drawMotor(){
+  rotor.setAttribute("transform",`translate(${CX},${CY}) rotate(${-S.theta})`);
+  teeth.forEach(t=>{ const s = S.phases[t.ph]; t.rect.setAttribute("fill", s===P ? "var(--pos)" : s===L ? "var(--neg)" : "var(--flt)"); });
+  const c = hallCode(S.theta);
+  halls.forEach((r,i)=> r.setAttribute("fill", ((c >> (2-i)) & 1) ? "var(--hall)" : "var(--surface2)"));
+  const fa = fieldAngle(S.phases);
+  if (fa === null || S.brake){ fieldLine.setAttribute("visibility","hidden"); }
+  else { const [x,y] = pt(fa,95); fieldLine.setAttribute("visibility","visible"); fieldLine.setAttribute("x2",x); fieldLine.setAttribute("y2",y); }
+  motorTxt.textContent = `Rotor en ${Math.round(S.theta)}°e · vector aplicado: ${S.brake && S.mode==="run" ? "freno (A− B− C−)" : vecName(S.phases)}`;
+}
+
+/* ---------- Tabla ---------- */
+const tbody = $("tbl").querySelector("tbody");
+for (let k = 0; k < 6; k++){
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td class="mono"></td><td>${k}</td><td>${k*60}°</td><td>${vecName(STEP_FWD[k])}</td><td>${vecName(STEP_FWD[(k+3)%6])}</td>`;
+  tbody.appendChild(tr);
+}
+function drawTable(){
+  const c = hallCode(S.theta);
+  ["hA","hB","hC"].forEach((id,i)=>{ const b = (c >> (2-i)) & 1; $(id).classList.toggle("one", !!b); $(id).querySelector(".v").textContent = b; });
+  const k = SECT_CODE.indexOf(c);
+  [...tbody.rows].forEach((tr,i)=>{
+    const code = S.mode === "align" ? S.alignSeen[i] : SECT_CODE[i];
+    tr.cells[0].textContent = code === null ? "—" : bits(code);
+    tr.classList.toggle("act", S.mode === "align" ? i === S.alignK : i === k);
+    tr.cells[3].classList.toggle("use", S.mode==="run" && !S.brake && S.dir>0 && i===k && S.off===0);
+    tr.cells[4].classList.toggle("use", S.mode==="run" && !S.brake && S.dir<0 && i===k && S.off===0);
+    tr.cells[3].textContent = S.mode === "align" ? (i===S.alignK ? `aplicando ${ALIGN_NAME[i]}` : "") : vecName(STEP_FWD[i]);
+    tr.cells[4].textContent = S.mode === "align" ? "" : vecName(STEP_FWD[(i+3)%6]);
+  });
+  $("secInfo").textContent = `código ${bits(c)} → k = ${k}`;
+  $("tblNote").innerHTML = S.mode === "align"
+    ? `Prueba de alineación: vector #${S.alignK+1} <b>${ALIGN_NAME[S.alignK]}</b>. La columna "Código" se llena con lo que lee el Hall al final de cada vector, igual que la UART del firmware.`
+    : (S.off ? `<span class="warn">Tabla desfasada ${S.off*60}°: el firmware aplica el vector de k+${S.off}.</span>` : `Tabla <code>HALL_TO_STEP</code>: código Hall → k. Con k, el firmware aplica el vector 90° adelante (+) o atrás (−).`);
+}
+
+/* ---------- Puente ---------- */
+const legs = $("legs");
+const legEls = NAMES.map(n=>{
+  const d = document.createElement("div"); d.className = "leg";
+  d.innerHTML = `<h3>Fase ${n}</h3><div class="sig"><span>IN</span><b class="in"></b></div><div class="sig"><span>SD̅</span><b class="sd"></b></div>
+  <div class="fet hi">MOSFET alto</div><div class="fet lo">MOSFET bajo</div><div class="state"></div>`;
+  legs.appendChild(d); return d;
+});
+function drawBridge(){
+  const run = S.mode === "align" ? 0.10 : S.duty;
+  S.phases.forEach((s,i)=>{
+    const d = legEls[i], hi = d.querySelector(".hi"), lo = d.querySelector(".lo"), st = d.querySelector(".state");
+    hi.className = "fet hi"; lo.className = "fet lo";
+    hi.style.setProperty("--d", `${Math.round(run*100)}%`); lo.style.setProperty("--d", `${Math.round(run*100)}%`);
+    if (s === P){ hi.classList.add("pwm"); lo.classList.add("pwml"); d.querySelector(".in").textContent = `PWM ${Math.round(run*100)} %`; d.querySelector(".sd").textContent = "1"; st.textContent = "alta (+)"; st.className = "state s-pos"; }
+    else if (s === L){ lo.classList.add("onl"); d.querySelector(".in").textContent = "0"; d.querySelector(".sd").textContent = "1"; st.textContent = "baja (−)"; st.className = "state s-neg"; }
+    else { d.querySelector(".in").textContent = "0"; d.querySelector(".sd").textContent = "0"; st.textContent = "flotando"; st.className = "state s-flt"; }
+  });
+}
+
+/* ---------- Números ---------- */
+function drawNums(){
+  const rpm = S.w / 360 * 60 / PP;
+  const max = 1500 * S.vbus / 12;
+  $("kRpm").textContent = Math.round(rpm);
+  $("kMax").textContent = Math.round(max);
+  $("kDelta").textContent = `${Math.round(Math.abs(S.delta))}°`;
+  $("kI").textContent = S.ibus.toFixed(2);
+  let st = S.mode === "align" ? "prueba de alineación" : S.brake ? "BRAKE" : "RUN";
+  $("stateTxt").textContent = st;
+  let note = `El duty del ${Math.round(S.duty*100)} % da ≈ ${(S.duty*S.vbus).toFixed(1)} V promedio. `;
+  if (S.mode === "run" && !S.brake){
+    if (S.off === 3) note += `<span class="warn">Tabla girada 180°: el motor gira al revés. Es lo mismo que invertir el sentido.</span>`;
+    else if (S.off) note += `<span class="warn">Con la tabla desfasada, δ se sale de 60–120°: mucha más corriente para girar (compara con la tabla correcta).</span>`;
+    else note += `δ oscila entre ~60° y ~120°: en promedio, 90°.`;
+  } else if (S.brake) note = "Freno dinámico: las 3 fases bajas. La back-EMF del motor circula por los MOSFET bajos y lo frena.";
+  else note = `Duty fijo de 10 % (≈ ${(0.1*S.vbus/R3).toFixed(1)} A en el motor a ${S.vbus} V). El rotor se alinea con cada vector como una brújula.`;
+  $("numNote").innerHTML = note;
+}
+
+/* ---------- Formas de onda ---------- */
+const cv = $("wave"), ctx = cv.getContext("2d");
+const N = 420, buf = [];
+function sample(){ buf.push({h: hallCode(S.theta), p: S.phases.slice()}); if (buf.length > N) buf.shift(); }
+function drawWave(){
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = 230;
+  if (cv.width !== Math.round(w*dpr)){ cv.width = Math.round(w*dpr); cv.height = Math.round(h*dpr); }
+  ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
+  const lab = 64, x0 = lab, ww = w - lab - 6, dx = ww / (N - 1);
+  const rows = [["Hall A",0,"h"],["Hall B",1,"h"],["Hall C",2,"h"],["Fase A",0,"p"],["Fase B",1,"p"],["Fase C",2,"p"]];
+  ctx.font = "12px " + css("--sans");
+  rows.forEach(([name,i,kind],r)=>{
+    const y0 = 12 + r*36, hh = 22;
+    ctx.fillStyle = css("--text2"); ctx.fillText(name, 4, y0 + 15);
+    ctx.strokeStyle = css("--border"); ctx.beginPath(); ctx.moveTo(x0, y0+hh); ctx.lineTo(x0+ww, y0+hh); ctx.stroke();
+    ctx.lineWidth = 2; ctx.beginPath();
+    buf.forEach((s,j)=>{
+      let y;
+      if (kind === "h"){ y = ((s.h >> (2-i)) & 1) ? y0 : y0 + hh; ctx.strokeStyle = css("--hall"); }
+      else { const v = s.p[i]; y = v===P ? y0 : v===L ? y0+hh : y0+hh/2; ctx.strokeStyle = css("--text"); }
+      const x = x0 + j*dx; if (j===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    });
+    ctx.stroke(); ctx.lineWidth = 1;
+    if (kind === "p"){
+      buf.forEach((s,j)=>{ const v = s.p[i]; if (v===F) return; ctx.fillStyle = v===P ? css("--pos") : css("--neg"); ctx.globalAlpha = .18; ctx.fillRect(x0+j*dx, v===P ? y0 : y0+hh/2, dx+0.5, hh/2); ctx.globalAlpha = 1; });
+    }
+  });
+}
+
+/* ---------- Bucle ---------- */
+let last = performance.now();
+function frame(now){
+  const realDt = Math.min(0.05, (now - last)/1000); last = now;
+  if (S.play){
+    const simDt = realDt * S.slow * (S.mode === "align" ? 20 : 1);
+    const n = Math.max(1, Math.ceil(simDt / 0.0002));
+    for (let i = 0; i < n; i++) stepSim(simDt / n);
+    sample();
+  }
+  drawMotor(); drawTable(); drawBridge(); drawNums(); drawWave();
+  requestAnimationFrame(frame);
+}
+
+/* ---------- Controles ---------- */
+function setPlay(p){ S.play = p; $("bPlay").textContent = p ? "⏸ Pausa" : "▶ Correr"; $("bPlay").classList.toggle("on", p); }
+$("bPlay").onclick = () => setPlay(!S.play);
+$("bStep").onclick = () => { setPlay(false); S.theta = wrap(S.theta + 15*S.dir); S.w = 0; stepSim(0); sample(); };
+$("rDuty").oninput = e => { S.duty = e.target.value/100; $("tDuty").textContent = `${e.target.value} %`; };
+$("rBus").oninput = e => { S.vbus = +e.target.value; $("tBus").textContent = `${e.target.value} V`; };
+function setDir(d){ S.dir = d; $("bDir").textContent = d > 0 ? "Sentido +" : "Sentido −"; }
+$("bDir").onclick = () => {
+  const rpm = Math.abs(S.w / 360 * 60 / PP);
+  if (rpm > 20 && S.mode === "run"){ $("numNote").innerHTML = `<span class="warn">El firmware solo acepta el cambio de sentido parado. Frena primero.</span>`; return; }
+  setDir(-S.dir);
+};
+const bk = $("bBrake");
+const brakeOn = e => { e.preventDefault(); S.brake = true; bk.classList.add("on"); };
+const brakeOff = () => { S.brake = false; bk.classList.remove("on"); };
+bk.addEventListener("pointerdown", brakeOn); bk.addEventListener("pointerup", brakeOff); bk.addEventListener("pointerleave", brakeOff);
+function setMode(m){ S.mode = m; $("selMode").value = m; if (m === "align"){ S.alignK = 0; S.alignT = 0; S.alignSeen = Array(6).fill(null); S.w = 0; }
+  ["rDuty","bDir","bBrake","selOff"].forEach(id => $(id).disabled = (m === "align")); }
+$("selMode").onchange = e => setMode(e.target.value);
+$("selOff").onchange = e => { S.off = +e.target.value; };
+$("selSlow").onchange = e => { S.slow = +e.target.value; };
+
+/* ---------- Tutorial ---------- */
+const cards = ["cMotor","cHall","cBridge","cNums","cWave"];
+function hl(ids){ cards.forEach(c => $(c).classList.toggle("hl", ids.includes(c))); }
+function curStep(n){ document.querySelectorAll(".step").forEach(s => s.classList.toggle("cur", +s.dataset.s === n)); }
+const GO = {
+  intro(){ setMode("run"); S.off=0; $("selOff").value=0; setPlay(false); hl(["cMotor"]); curStep(0); },
+  hall(){ setMode("run"); S.off=0; $("selOff").value=0; setPlay(false); S.w=0; hl(["cMotor","cHall"]); curStep(1); },
+  run(){ setMode("run"); S.off=0; $("selOff").value=0; S.duty=.3; $("rDuty").value=30; $("tDuty").textContent="30 %"; setPlay(true); hl(["cMotor","cHall"]); curStep(2); },
+  bridge(){ setMode("run"); setPlay(true); hl(["cBridge","cWave"]); curStep(3); },
+  duty(){ setMode("run"); S.off=0; $("selOff").value=0; S.duty=.6; $("rDuty").value=60; $("tDuty").textContent="60 %"; setPlay(true); hl(["cNums"]); curStep(4); },
+  brake(){ setMode("run"); setPlay(true); hl(["cNums","cMotor"]); curStep(5); },
+  align(){ setMode("align"); setPlay(true); hl(["cMotor","cHall"]); curStep(6); },
+  wrong(){ setMode("run"); S.off=1; $("selOff").value=1; setPlay(true); hl(["cNums","cMotor"]); curStep(7); },
+};
+document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => GO[b.dataset.go]());
+$("tabT").onclick = () => { $("paneT").hidden=false; $("paneG").hidden=true; $("tabT").classList.add("on"); $("tabG").classList.remove("on"); };
+$("tabG").onclick = () => { $("paneT").hidden=true; $("paneG").hidden=false; $("tabG").classList.add("on"); $("tabT").classList.remove("on"); };
+
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
